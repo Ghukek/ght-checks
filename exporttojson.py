@@ -241,7 +241,7 @@ def exportlookupsex():
     cursor_lxx = conn_lxx.cursor()
 
     # Fetch from word_map
-    cursor_conc.execute("SELECT ident, english, greek, pcode, strongs, roots, ot_count FROM word_map ORDER BY ident")
+    cursor_conc.execute("SELECT ident, english, greek, pcode, strongs, roots, COALESCE(count, 0) + COALESCE(ot_count, 0) FROM word_map ORDER BY ident")
     word_map_rows = cursor_conc.fetchall()
 
     # Fetch from parsings
