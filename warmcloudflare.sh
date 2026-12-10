@@ -29,6 +29,7 @@ FAST_PATHS=(
   "/basex.json"
   "/script.js"
   "/styles.css"
+  "/pairs.json"
 )
 
 # Full site list (includes everything)
@@ -75,6 +76,7 @@ FULL_PATHS=(
   "/public_domain_icon_200x200.png"
   "/uniqueght.html"
   "/roots.html"
+  "/variant_viewer.html"
   # add all pages here
 )
 
