@@ -3,6 +3,9 @@ import json
 import gzip
 import shutil
 import os
+import sys
+
+roots_cursor = None
 
 greek_to_latin = {
     'α': 'a', 'β': 'b', 'γ': 'g', 'δ': 'd',
@@ -19,6 +22,11 @@ def transliterate(text):
       return None
     return ''.join(greek_to_latin.get(char, char) for char in text)
 
+def export_ident(ident):
+    if isinstance(ident, str) and ident.startswith("A") and ident[1:].isdigit():
+        return int(ident[1:])
+    return ident
+
 def extract_structure(uid_float):
     whole = int(uid_float)
     book_num = int(whole // 1_000_000) - 1
@@ -31,10 +39,11 @@ def convert_to_json(out_file="Website/base.json"):
     cursor.execute("SELECT english, greek, uid, raw, guid, ident FROM entries ORDER BY uid")
     rows = cursor.fetchall()
 
-    MAX_BOOK = 66  # adjust as needed
+#    MAX_BOOK = 66  # adjust as needed
 
     # Preinitialize books as lists
-    data = [[] for _ in range(MAX_BOOK)] 
+#    data = [[] for _ in range(MAX_BOOK)] 
+    data = []
 
     def ensure_list_depth(lst, idx):
         while len(lst) <= idx:
@@ -181,8 +190,9 @@ def expand_root(root, seen=None):
 
     expanded = [root]  # always include the current root
 
-    cursor.execute("SELECT subs FROM greek_roots WHERE root = ?", (root,))
-    result = cursor.fetchone()
+    root_cursor = roots_cursor if roots_cursor is not None else cursor
+    root_cursor.execute("SELECT subs FROM greek_roots WHERE root = ?", (root,))
+    result = root_cursor.fetchone()
     if result and result[0]:
         subs = [s.strip() for s in result[0].split(',')]
         for sub in subs:
@@ -190,9 +200,13 @@ def expand_root(root, seen=None):
     
     return expanded
 
-def exportlookups():
+def exportlookups(out_file="Website/lookups.json"):
     cursor.execute("SELECT ident, english, greek, pcode, strongs, roots, count FROM word_map ORDER BY ident")
     rows = cursor.fetchall()
+    rows = [
+        (export_ident(ident), english, greek, pcode, strongs, roots, count)
+        for ident, english, greek, pcode, strongs, roots, count in rows
+    ]
 
     # Find the max ident so we know how big the list should be
     max_ident = max(row[0] for row in rows) if rows else 0
@@ -229,7 +243,7 @@ def exportlookups():
             count
         ]
 
-    with open('Website/lookups.json', 'w', encoding='utf-8') as f:
+    with open(out_file, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, separators=(',', ':'))
 
 def exportlookupsex():
@@ -273,6 +287,9 @@ def exportlookupsex():
         if greek == "none":
             greek = ""
 
+        if roots_translit == "none":
+            roots_translit = ""
+
         # Normalize strongs
         if strongs is None or strongs == "":
             strongs_val = None
@@ -286,7 +303,7 @@ def exportlookupsex():
         return [
             transliterate(greek),
             pcode,
-            strongs,
+            strongs_val,
             roots_translit,
             english,
             count
@@ -324,19 +341,58 @@ def copy_json_to_dev():
         if os.path.isfile(src_path):
             shutil.copy2(src_path, dst_path)
 
+    extras_src = os.path.join(src, "extras")
+    extras_dst = os.path.join(dst, "extras")
+
+    os.makedirs(extras_dst, exist_ok=True)
+
+    for filename in os.listdir(extras_src):
+        if not filename.lower().endswith(".json"):
+            continue
+
+        src_path = os.path.join(extras_src, filename)
+        dst_path = os.path.join(extras_dst, filename)
+
+        if os.path.isfile(src_path):
+            shutil.copy2(src_path, dst_path)
+
 # Run the script
 if __name__ == "__main__":
-    conn = sqlite3.connect("concordance.db")
-    cursor = conn.cursor()
+    if len(sys.argv) > 1:
+        db_path = sys.argv[1]
+        dbname = os.path.splitext(os.path.basename(db_path))[0]
 
-    conn_l = sqlite3.connect("lxx.db")
-    cur_l = conn_l.cursor()
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
 
-    convert_to_json()
-    exportlookups()
-    export_missing_lxx()
-    exportlookupsex()
-    copy_json_to_dev()
+        master_conn = sqlite3.connect("concordance.db")
+        roots_cursor = master_conn.cursor()
 
-    conn.close()
-    conn_l.close()
+        extras_dir = "Website/extras"
+        os.makedirs(extras_dir, exist_ok=True)
+
+        convert_to_json(
+            os.path.join(extras_dir, f"{dbname}.json")
+        )
+        exportlookups(
+            os.path.join(extras_dir, f"{dbname}-lookups.json")
+        )
+
+        master_conn.close()
+        conn.close()
+
+    else:
+        conn = sqlite3.connect("concordance.db")
+        cursor = conn.cursor()
+
+        conn_l = sqlite3.connect("lxx.db")
+        cur_l = conn_l.cursor()
+
+        convert_to_json()
+        exportlookups()
+        export_missing_lxx()
+        exportlookupsex()
+        copy_json_to_dev()
+
+        conn.close()
+        conn_l.close()
